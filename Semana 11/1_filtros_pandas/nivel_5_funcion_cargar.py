@@ -12,13 +12,16 @@ RESULTADO ESPERADO (con notas.csv)
 NIVEL 5 · COMPLETAR LOS HUECOS. Hay dos: qué se lee (use el parámetro ruta) y qué se devuelve.
 Ejecute desde la carpeta material_estudiante:  python 1_filtros_pandas/nivel_5_funcion_cargar.py
 """
+
+from pathlib import Path
 import pandas as pd
 
 
 def cargar_notas(ruta):
     """Lee el CSV y devuelve el DataFrame."""
-    notas = pd.read_csv(____)      # use el parámetro de la función
-    return ____                    # devuelva el DataFrame
+    ARCHIVO_CSV=Path(__file__).with_name("notas.csv")
+    notas = pd.read_csv(ARCHIVO_CSV)     # use el parámetro de la función
+    return notas                   # devuelva el DataFrame
 
 
 if __name__ == "__main__":

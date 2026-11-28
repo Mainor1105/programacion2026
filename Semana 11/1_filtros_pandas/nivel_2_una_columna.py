@@ -10,12 +10,15 @@ RESULTADO ESPERADO (con notas.csv)
 NIVEL 2 · COMPLETAR EL HUECO. Falta el nombre de la columna.
 Ejecute desde la carpeta material_estudiante:  python 1_filtros_pandas/nivel_2_una_columna.py
 """
+from pathlib import Path
 import pandas as pd
 
-notas = pd.read_csv("notas.csv")
+ARCHIVO_CSV = Path(__file__).with_name("notas.csv")
+notas = pd.read_csv(ARCHIVO_CSV)
 
 # 1. Seleccione la columna "nombre" y guárdela en la variable nombres
-nombres = notas[____]
+filtro = ["Nombre", "examen"]
+nombres = notas[filtro]
 
 # 2. Mire el resultado (estas líneas ya están listas)
 print(nombres.head(3))
