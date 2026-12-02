@@ -36,5 +36,3 @@ def promedio_examen_nativo(filas: list) -> float:
     for fila in filas:
         suma += fila["examen"]
     return suma / len(filas)
-
-print("examen")
