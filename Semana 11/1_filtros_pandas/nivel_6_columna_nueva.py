@@ -27,5 +27,5 @@ def notas_con_promedio(ruta):
 
 if __name__ == "__main__":
     notas = notas_con_promedio("notas.csv")
-    #print(notas[["nombre", "promedio"]].head(3))
-print (notas)
+    print(notas[["nombre", "promedio"]].head(3))
+    print(notas)
