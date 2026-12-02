@@ -11,4 +11,5 @@ SALIDA ESPERADA
 """
 nombre = "Ana"
 edad = 17
-print("Hola " + nombre + ", tienes " + edad + " años")
+
+print(f"Hola {nombre}, tienes {edad} años")
