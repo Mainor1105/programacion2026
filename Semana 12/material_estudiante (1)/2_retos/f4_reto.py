@@ -17,3 +17,26 @@ Compruebe: python verificar.py r4
 
 # Escriba TODO su código debajo de esta línea
 
+import pandas as pd
+
+from pathlib import Path
+
+ruta = Path(__file__).parent / "nacimientos_defunciones.csv"
+datos = pd.read_csv(ruta)
+
+filtro = (datos["Año"].between(2000,2009))
+dos_mil = datos[filtro]
+
+filtro = (datos["Nacimientos"] < 60000) & (datos["Defunciones"] > 25000 )
+criticos = datos[filtro]
+
+filtro = (datos["Año"] < 1995) | (datos["Año"] > 2020)
+orillas = datos[filtro]
+
+filtro = (datos["Año"] >= 2000) & (datos["Nacimientos"].between(70000, 75000))
+intermedios = datos[filtro]
+
+print(len(criticos), "filas en criticos")
+print(len(orillas), "fila en orillas")
+print(len(dos_mil), "filas en dos_mil")
+print(len(intermedios), "fila en intermedios")

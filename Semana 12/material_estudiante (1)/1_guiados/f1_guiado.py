@@ -19,3 +19,10 @@ Compruebe: python verificar.py g1
 
 # Escriba TODO su código debajo de esta línea
 
+import pandas as pd
+
+from pathlib import Path
+
+ruta = Path(__file__).parent / "nacimientos_defunciones.csv"
+datos = pd.read_csv(ruta)
+print("Primeras 5 filas:", datos.head())
