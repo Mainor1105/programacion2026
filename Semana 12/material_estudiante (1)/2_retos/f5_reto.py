@@ -19,3 +19,34 @@ Compruebe: python verificar.py r5
 
 # Escriba TODO su código debajo de esta línea
 
+import pandas as pd
+
+from pathlib import Path
+
+import numpy as np
+
+def cargadatos (archivo = "nacimientos_defunciones.csv"):
+  ruta = Path(__file__).parent / archivo
+  df = pd.read_csv(ruta)
+  
+  return df
+
+datos = cargadatos()
+
+datos["Razon"] = datos["Nacimientos"] / datos["Defunciones"]
+
+pocos = datos.loc[datos["Razon"] < 2, ["Año", "Razon"]]
+
+top5 = (
+    datos.sort_values("Nacimientos", ascending=False)
+    .loc[:, ["Año", "Nacimientos"]]
+    .head(5)
+)
+
+saldo = datos["Nacimientos"] - datos["Defunciones"]
+anio_menor_saldo = int(datos.loc[saldo.idxmin(), "Año"])
+
+print(datos)
+print(pocos)
+print(top5)
+print(anio_menor_saldo)
