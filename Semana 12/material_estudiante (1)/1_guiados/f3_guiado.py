@@ -25,7 +25,7 @@ datos = pd.read_csv(ruta)
 filtro = datos["Año"] >= 2010 #crea un vector de true/false
 
 desde_2010 = datos[filtro]
-filtro = datos["nacimientos"] > 8000
+filtro = datos["Nacimientos"] > 8000
 muchos_nacimientos = datos[filtro]
 
 print("datos 2010 adelante:", desde_2010)

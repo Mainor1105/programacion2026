@@ -33,7 +33,7 @@ desde_mi_anio = datos[filtro]
 filtro = datos["Defunciones"] >= 25000
 muchas_defunciones = datos[filtro]
 
-filtro = datos["Nacimientos"] == mi_anio
+filtro = datos["Año"] == mi_anio
 registro_mi_anio = datos[filtro]
 
 print(f"Mi año de nacimiento:\n", mi_anio)

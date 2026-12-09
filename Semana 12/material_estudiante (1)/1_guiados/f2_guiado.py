@@ -28,6 +28,11 @@ promedio_nacimientos = nacimientos.mean()
 max_nacimientos = nacimientos.max()
 filtro = ["Año", "Nacimientos"]
 
-print(datos[filtro])
+tabla = (datos[filtro])
+
+print ("Tabla filtrada:\n", tabla.head())
+print (f"Promedio de nacimientos: {promedio_nacimientos:.2f}")
+print (f"Cantidad maxima nacimientos: {max_nacimientos}")
+
 
 

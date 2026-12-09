@@ -25,4 +25,7 @@ from pathlib import Path
 
 ruta = Path(__file__).parent / "nacimientos_defunciones.csv"
 datos = pd.read_csv(ruta)
-print("Primeras 5 filas:", datos.head())
+print("Primeras 5 filas:\n", datos.head()) #muestras primeras 5 filas
+print("Ultimas 3 filas:\n", datos.tail(3)) #parimetrice el numero de filas 3
+print("filas y columnas:", datos.shape) #muestras el numero de filas y columnas del dataframe
+print("Nombres de las columnas:", list(datos.columns)) #muestras la lista de nombres
