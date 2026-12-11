@@ -5,9 +5,10 @@ Si una variable no aplica o no tiene ficha técnica, lo indica sin detener el pr
 """
 
 from pathlib import Path
+
 import pandas as pd
 
-RUTA_EXCEL = Path(__file__).parent / "Envase_402_PP.xlsx"
+RUTA_EXCEL = Path(__file__).parent / "Estudio y analisis dimensional, Envase 402 PP.xslx"
 
 # Lista opcional de variables esperadas si deseas verificar si alguna falta
 VARIABLES_ESPERADAS = [
