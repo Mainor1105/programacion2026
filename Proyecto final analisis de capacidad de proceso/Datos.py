@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pandas as pd
 
-RUTA_EXCEL = Path(__file__).parent / "Estudio y analisis dimensional, Envase 402 PP.xslx"
+RUTA_EXCEL = Path(r"C:\Users\wilme\Documents\GitHub\programacion2026\Proyecto final analisis de capacidad de proceso\Estudio y analisis dimensional, Envase 402 PP.xlsx")
+#RUTA_EXCEL = Path(__file__).parent / "Estudio y analisis dimensional, Envase 402 PP.xslx"
 
 # Lista opcional de variables esperadas si deseas verificar si alguna falta
 VARIABLES_ESPERADAS = [
@@ -34,7 +35,7 @@ def cargar_hoja_mediciones(ruta, nombre_hoja=0):
 
 def extraer_metadatos(df):
     """Extrae el nombre del producto y el número de lote desde las primeras filas."""
-    titulo = str(df.iloc[0, 0]).strip() if pd.notna(df.iloc[0, 0]) else "Sin título"
+    titulo = str(df.iloc[1, 0]).strip() if pd.notna(df.iloc[1, 0]) else "Sin título"
     lote = ""
     for r in range(min(5, len(df))):
         celda = str(df.iloc[r, 0]) if pd.notna(df.iloc[r, 0]) else ""
