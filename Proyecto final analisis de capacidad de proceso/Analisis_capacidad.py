@@ -5,7 +5,7 @@ Se enlaza con datos.py para calcular:
   - Nuevos parámetros requeridos de ficha técnica para un Cpk objetivo (ej. Cpk = 1)
   - Puntos de la curva normal y líneas de referencia listos para graficar en la Parte 3
 """
-
+#limite año, nacimientos con max min defuncion max min y pregunta
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
