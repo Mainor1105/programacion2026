@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pandas as pd
 
-RUTA_EXCEL = Path(r"C:\Users\wilme\Documents\GitHub\programacion2026\Proyecto final analisis de capacidad de proceso\Estudio y analisis dimensional, Envase 402 PP.xlsx")
+RUTA_EXCEL = Path(r"C:\Users\wilme\Documents\GitHub\programacion2026\Proyecto final analisis de capacidad de proceso\Estudio y analisis dimensional, Envase 402 PP (1).xlsx")
 #RUTA_EXCEL = Path(__file__).parent / "Estudio y analisis dimensional, Envase 402 PP.xslx"
 
 # Lista opcional de variables esperadas si deseas verificar si alguna falta
@@ -99,23 +99,32 @@ def descubrir_estructura_y_datos(df):
     fila_enc = _encontrar_fila_encabezado(df)
     num_cols = df.shape[1]
 
-    # 1. Detectar columnas donde inicia cada variable en la fila de 'Muestra #'
+        # 1. Detectar columnas donde inicia cada variable en la fila de 'Muestra #'
     inicios_variables = []
+    espesor_ya_agregado = False
+
     for c in range(1, num_cols):
         celda = df.iloc[fila_enc, c]
         if pd.notna(celda) and str(celda).strip() != "":
             nombre_var = str(celda).strip()
-            # Ignorar sub-encabezados internos de espesor si aparecen en la misma fila
+
             if nombre_var.lower() in ("superior", "centro", "inferior"):
-                # Si "Espesor de pared" estaba una o dos filas más arriba, la capturamos
-                for r_up in range(max(0, fila_enc - 4), fila_enc):
-                    celda_up = df.iloc[r_up, c]
-                    if pd.notna(celda_up) and "espesor" in str(celda_up).lower():
-                        nombre_var = str(celda_up).strip()
-                        break
-                else:
+                if espesor_ya_agregado:
                     continue
+                encontrado = None
+                for r_up in range(0, fila_enc):
+                    for c_izq in range(max(1, c - 3), c + 1):
+                        celda_up = df.iloc[r_up, c_izq]
+                        if pd.notna(celda_up) and "espesor" in str(celda_up).lower():
+                            encontrado = str(celda_up).strip()
+                            break
+                    if encontrado:
+                        break
+                nombre_var = encontrado if encontrado else "Espesor de pared"
+                espesor_ya_agregado = True
+
             inicios_variables.append((c, nombre_var))
+
 
     # 2. Definir el rango de columnas [col_inicio, col_fin) para cada variable detectada
     bloques = []
