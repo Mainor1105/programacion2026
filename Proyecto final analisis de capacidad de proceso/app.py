@@ -1,13 +1,54 @@
-﻿from pathlib import Path
+﻿"""PROYECTO · PARTE 3 — app.py: menú y generación del Excel dinámico
+Une datos.py (Parte 1) y analisis_capacidad.py (Parte 2) y escribe, en cada pestaña
+de variable, un estudio de capacidad con FÓRMULAS de Excel y un gráfico de curva normal
+con los límites de la ficha técnica y los límites requeridos para el Cpk objetivo.
+También crea una pestaña "Resumen" con todas las variables.
+"""
+
+from pathlib import Path
+
 import openpyxl
+from openpyxl.cell.cell import MergedCell
 from openpyxl.chart import Reference, ScatterChart, Series
+from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-from openpyxl.utils import get_column_letter
+from openpyxl.utils import get_column_letter, quote_sheetname
 
-from analisis_capacidad import analizar_lote_completo
-from datos import RUTA_EXCEL, preparar_datos_completos
+# Importación tolerante a mayúsculas/minúsculas (Windows no distingue, Mac/Linux sí)
+try:
+    from datos import RUTA_EXCEL, preparar_datos_completos
+except ImportError:
+    from datos import RUTA_EXCEL, preparar_datos_completos
+try:
+    from analisis_capacidad import analizar_lote_completo
+except ImportError:
+    from analisis_capacidad import analizar_lote_completo
 
 
+# ----------------------------------------------------------------------------
+# Estilos
+# ----------------------------------------------------------------------------
+FILL_OSC = PatternFill("solid", fgColor="1F4E78")
+FILL_CLA = PatternFill("solid", fgColor="D9E1F2")
+FILL_OBJ = PatternFill("solid", fgColor="FFF2CC")
+F_HDR = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+F_SUB = Font(name="Calibri", size=10, bold=True, color="1F4E78")
+F_BLD = Font(name="Calibri", size=10, bold=True)
+F_NRM = Font(name="Calibri", size=10)
+_LADO = Side(style="thin", color="BFBFBF")
+BORDE = Border(left=_LADO, right=_LADO, top=_LADO, bottom=_LADO)
+
+# Columnas donde se escribe el estudio (la zona A:D queda intacta para los datos)
+COL_ETQ, COL_VAL = 6, 7                 # F, G  -> tabla de capacidad
+COL_PAR, COL_ACT, COL_REQ = 9, 10, 11   # I, J, K -> nueva ficha técnica
+COL_X, COL_Y = 13, 14                   # M, N  -> puntos de la curva normal
+COL_LIN_N, COL_LIN_X, COL_LIN_Y = 16, 17, 18  # P, Q, R -> líneas verticales del gráfico
+N_PUNTOS = 60
+
+
+# ----------------------------------------------------------------------------
+# Utilidades
+# ----------------------------------------------------------------------------
 def _normalizar_texto(texto):
     reemplazos = (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u"))
     t = " ".join(str(texto).strip().lower().split())
@@ -16,482 +57,459 @@ def _normalizar_texto(texto):
     return t
 
 
+def _coincide_variable(objetivo, texto):
+    """True si el texto (nombre de hoja o título) corresponde a la variable buscada."""
+    o, t = _normalizar_texto(objetivo), _normalizar_texto(texto)
+    if "altura" in o:
+        return "altura" in t
+    if "superior" in o and "diametro" in o:
+        return "sup" in t and "diam" in t
+    if "inferior" in o and "diametro" in o:
+        return "inf" in t and "diam" in t
+    if o == "peso":
+        return "peso" in t and "espesor" not in t
+    if "espesor" in o or "pared" in o:
+        return "espesor" in t or "pared" in t
+    return o == t
+
+
+def _es_numero(valor):
+    return isinstance(valor, (int, float)) and not isinstance(valor, bool)
+
+
+def _buscar_fila_encabezado(ws):
+    for r in range(1, min(30, ws.max_row) + 1):
+        val = ws.cell(row=r, column=1).value
+        if val and "muestra" in _normalizar_texto(val):
+            return r
+    return None
+
+
 def _buscar_destino_variable(wb, nombre_variable):
-    """Busca la hoja exacta de cada variable; si no existe, busca su bloque en la hoja 0
-    o crea una pestaña nueva con las muestras apiladas.
-    """
-    objetivo = _normalizar_texto(nombre_variable)
-
-    # 1. Buscar coincidencia exacta o inequívoca en las pestañas (desde la 2da hoja en adelante)
+    """Devuelve (hoja, fila_encabezado, creada). Busca la pestaña de la variable;
+    si no existe, crea una nueva."""
     for hoja in wb.sheetnames[1:]:
-        h_norm = _normalizar_texto(hoja)
-
-        coincide = False
-        if "altura" in objetivo and "altura" in h_norm:
-            coincide = True
-        elif "superior" in objetivo and "sup" in h_norm and "inf" not in h_norm:
-            coincide = True
-        elif "inferior" in objetivo and "inf" in h_norm and "sup" not in h_norm:
-            coincide = True
-        elif objetivo == "peso" and "peso" in h_norm and "espesor" not in h_norm:
-            coincide = True
-        elif ("espesor" in objetivo or "pared" in objetivo) and ("espesor" in h_norm or "pared" in h_norm):
-            coincide = True
-
-        if coincide:
+        if _coincide_variable(nombre_variable, hoja):
             ws = wb[hoja]
-            for r in range(1, min(25, ws.max_row + 1)):
-                val = ws.cell(row=r, column=1).value
-                if val and "muestra" in _normalizar_texto(val):
-                    return ws, r
-            return ws, 7
+            fila = _buscar_fila_encabezado(ws)
+            if fila is not None:
+                return ws, fila, False
 
-    # 2. Si la pestaña no existe en el libro, buscar el bloque apilado en la hoja principal (hoja 0)
-    ws0 = wb.worksheets[0]
-    for r in range(1, ws0.max_row + 1):
-        val = ws0.cell(row=r, column=1).value
-        if val and "variable a medir" in _normalizar_texto(val):
-            t_norm = _normalizar_texto(val)
-            coincide_bloque = (
-                ("altura" in objetivo and "altura" in t_norm)
-                or ("superior" in objetivo and "sup" in t_norm and "inf" not in t_norm)
-                or ("inferior" in objetivo and "inf" in t_norm and "sup" not in t_norm)
-                or (objetivo == "peso" and "peso" in t_norm and "espesor" not in t_norm)
-                or (("espesor" in objetivo or "pared" in objetivo) and ("espesor" in t_norm or "pared" in t_norm))
-            )
-            if coincide_bloque:
-                for r_sub in range(r + 1, min(r + 10, ws0.max_row + 1)):
-                    val_sub = ws0.cell(row=r_sub, column=1).value
-                    if val_sub and "muestra" in _normalizar_texto(val_sub):
-                        return ws0, r_sub
-                return ws0, r + 4
-
-    # 3. Si tampoco está en la hoja 0, crear pestaña nueva
     ws_nueva = wb.create_sheet(title=nombre_variable[:31])
-    return ws_nueva, 7
+    return ws_nueva, 7, True
+
 
 def _obtener_rango_muestras(ws, fila_encabezado):
-    """Detecta el rango completo de muestras (ej. 'B8:B107' o 'B8:D57') sin detenerse antes."""
+    """Rango de datos: desde la fila siguiente al encabezado mientras la columna A
+    tenga un número de muestra (se detiene en 'Promedio' o en una celda vacía).
+    Las muestras están apiladas en la columna B; se agregan C y D solo si también
+    contienen datos propios (no celdas combinadas)."""
     fila_ini = fila_encabezado + 1
-    fila_fin = fila_ini
-
-    # Avanzar mientras la columna A tenga un número de muestra válido
-    while fila_fin <= ws.max_row:
-        val_a = ws.cell(row=fila_fin, column=1).value
-        if val_a is not None and str(val_a).strip().isdigit():
-            fila_fin += 1
-        else:
-            break
-    fila_fin -= 1
+    fila_fin = fila_ini - 1
+    r = fila_ini
+    while r <= ws.max_row and _es_numero(ws.cell(row=r, column=1).value):
+        fila_fin = r
+        r += 1
     if fila_fin < fila_ini:
-        fila_fin = fila_ini
+        return None
 
-    # Detectar cuántas columnas a la derecha de B tienen datos numéricos en esa tabla (hasta col E=5)
     col_fin = 2
-    for c in range(2, 6):
-        val = ws.cell(row=fila_ini, column=c).value
-        if isinstance(val, (int, float)):
-            col_fin = c
+    for c in (3, 4):
+        celda = ws.cell(row=fila_ini, column=c)
+        if isinstance(celda, MergedCell) or celda.value in (None, ""):
+            break
+        col_fin = c
+    return f"$B${fila_ini}:${get_column_letter(col_fin)}${fila_fin}"
 
-    letra_fin = get_column_letter(col_fin)
-    return fila_ini, fila_fin, f"B{fila_ini}:{letra_fin}{fila_fin}"
 
-
-def _limpiar_zona_destino(ws, fila_inicio, fila_fin, col_inicio=6, col_fin=16):
-    """Descombina cualquier rango que invada el área F:P desde fila_base hacia abajo."""
-    fila_ini_segura = max(1, fila_inicio)
-    rangos_a_descombinar = []
+def _limpiar_zona_destino(ws, fila_ini, fila_fin, col_ini=COL_ETQ, col_fin=COL_LIN_Y + 1):
+    """Descombina y borra la zona donde se escribirá el estudio (no toca A:D)."""
     for rango in list(ws.merged_cells.ranges):
-        if not (
-            rango.max_row < fila_ini_segura
-            or rango.min_row > fila_fin
-            or rango.max_col < col_inicio
-            or rango.min_col > col_fin
-        ):
-            rangos_a_descombinar.append(str(rango))
-
-    for r_str in rangos_a_descombinar:
-        ws.unmerge_cells(r_str)
-
-    for r in range(fila_ini_segura, fila_fin + 1):
-        for c in range(col_inicio, col_fin + 1):
+        if not (rango.max_row < fila_ini or rango.min_row > fila_fin
+                or rango.max_col < col_ini or rango.min_col > col_fin):
+            ws.unmerge_cells(str(rango))
+    for r in range(fila_ini, fila_fin + 1):
+        for c in range(col_ini, col_fin + 1):
             celda = ws.cell(row=r, column=c)
-            if not isinstance(celda, openpyxl.cell.cell.MergedCell):
-                celda.value = None
-                celda.fill = PatternFill(fill_type=None)
-                celda.border = Border()
+            celda.value = None
+            celda.fill = PatternFill(fill_type=None)
+            celda.border = Border()
+    ws._charts = []
 
 
-def _escribir_estudio_dinamico(ws, fila_base, nombre_variable, res):
-    """Escribe las tablas dinámicas a partir de la columna F (F:G e I:K) con fórmulas universales."""
-    _limpiar_zona_destino(ws, fila_base, fila_base + 105, col_inicio=6, col_fin=16)
+def _titulo(ws, fila, col_ini, col_fin, texto, fill=FILL_OSC, font=F_HDR):
+    ws.merge_cells(start_row=fila, start_column=col_ini, end_row=fila, end_column=col_fin)
+    c = ws.cell(row=fila, column=col_ini, value=texto)
+    c.fill, c.font = fill, font
+    c.alignment = Alignment(horizontal="center")
+    return c
 
 
-    fill_osc = PatternFill("solid", fgColor="1F4E78")
-    fill_cla = PatternFill("solid", fgColor="D9E1F2")
-    f_hdr = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
-    f_sub = Font(name="Calibri", size=10, bold=True, color="1F4E78")
-    f_bld = Font(name="Calibri", size=10, bold=True)
-    f_nrm = Font(name="Calibri", size=10)
-    borde = Border(
-        left=Side(style="thin", color="BFBFBF"),
-        right=Side(style="thin", color="BFBFBF"),
-        top=Side(style="thin", color="BFBFBF"),
-        bottom=Side(style="thin", color="BFBFBF"),
-    )
+# ----------------------------------------------------------------------------
+# Escritura del estudio de una variable
+# ----------------------------------------------------------------------------
+def _escribir_estudio(ws, b, nombre_variable, res):
+    """Escribe el estudio a partir de la fila b (fila del encabezado 'Muestra #').
+    Devuelve un diccionario con las celdas clave (para la hoja Resumen) o None."""
+    _limpiar_zona_destino(ws, b, b + N_PUNTOS + 5)
 
     if not res["aplica"]:
-        ws.merge_cells(start_row=fila_base, start_column=6, end_row=fila_base, end_column=11)
-        c = ws.cell(row=fila_base, column=6, value=f"{nombre_variable}: {res['motivo']}")
-        c.font = Font(name="Calibri", size=10, bold=True, color="9C0006")
+        c = _titulo(ws, b, COL_ETQ, COL_REQ, f"{nombre_variable}: {res['motivo']}")
         c.fill = PatternFill("solid", fgColor="FFC7CE")
-        return
+        c.font = Font(name="Calibri", size=10, bold=True, color="9C0006")
+        return None
 
-    # Si la hoja se acaba de crear y no tiene muestras en columna B, escribirlas
-    if ws.cell(row=fila_base + 1, column=2).value is None and "muestras" in res:
-        ws.cell(row=fila_base, column=1, value="Muestra #").font = f_bld
-        ws.cell(row=fila_base, column=2, value=nombre_variable).font = f_bld
-        for idx, val_m in enumerate(res["muestras"], start=1):
-            ws.cell(row=fila_base + idx, column=1, value=idx)
-            ws.cell(row=fila_base + idx, column=2, value=float(val_m))
+    rango = _obtener_rango_muestras(ws, b)
+    if rango is None:
+        c = _titulo(ws, b, COL_ETQ, COL_REQ, f"{nombre_variable}: no se encontraron muestras")
+        c.fill = PatternFill("solid", fgColor="FFC7CE")
+        return None
 
-    _, _, rango_datos = _obtener_rango_muestras(ws, fila_base)
     f_act = res["ficha_actual"]
-    cap = res["capacidad"]
-    u = res["unidad"]
+    u = res["unidad"].strip()
     eu = f" ({u})" if u else ""
-    b = fila_base
+    G = get_column_letter(COL_VAL)          # "G"
+    J = get_column_letter(COL_ACT)          # "J"
+    K = get_column_letter(COL_REQ)          # "K"
 
-    # --- TABLA IZQUIERDA: Columnas F (6) y G (7) ---
-    ws.merge_cells(start_row=b, start_column=6, end_row=b, end_column=7)
-    t1 = ws.cell(row=b, column=6, value="Estudio de capacidad de proceso")
-    t1.fill, t1.font, t1.alignment = fill_osc, f_hdr, Alignment(horizontal="center")
-
-    filas_izq = [
-        ("Especificaciones (ficha técnica)", None, True, None),
-        (f"LSL - Mín{eu}", float(f_act["lsl"]), False, "0.00"),
-        (f"Nominal{eu}", float(f_act["nominal"]), False, "0.00"),
-        (f"USL - Máx{eu}", float(f_act["usl"]), False, "0.00"),
-        (f"Tolerancia{eu}", f"=G{b+4}-G{b+2}", False, "0.00"),
-        ("Estadísticos de la muestra", None, True, None),
-        ("n (muestras)", f"=COUNT({rango_datos})", False, "0"),
-        (f"Media{eu}", f"=AVERAGE({rango_datos})", False, "0.000"),
-        (f"Desv. estándar σ{eu}", f"=STDEV({rango_datos})", False, "0.000"),
-        (f"Mínimo medido{eu}", f"=MIN({rango_datos})", False, "0.00"),
-        (f"Máximo medido{eu}", f"=MAX({rango_datos})", False, "0.00"),
-        (f"Rango{eu}", f"=G{b+11}-G{b+10}", False, "0.00"),
-        ("Índices de capacidad", None, True, None),
-        ("Cp", f"=(G{b+4}-G{b+2})/(6*G{b+9})", False, "0.00"),
-        ("Cpu", f"=(G{b+4}-G{b+8})/(3*G{b+9})", False, "0.00"),
-        ("Cpl", f"=(G{b+8}-G{b+2})/(3*G{b+9})", False, "0.00"),
-        ("Cpk", f"=MIN(G{b+15},G{b+16})", True, "0.00"),
-        ("Evaluación", f'=IF(G{b+17}>=1.33,"Capaz",IF(G{b+17}>=1,"Marginal","No capaz"))', True, None),
-        ("% esperado < LSL", f"=NORMDIST(G{b+2},G{b+8},G{b+9},TRUE)", False, "0.00%"),
-        ("% esperado > USL", f"=1-NORMDIST(G{b+4},G{b+8},G{b+9},TRUE)", False, "0.00%"),
-        ("% total fuera", f"=G{b+19}+G{b+20}", False, "0.00%"),
-        ("PPM fuera", f"=G{b+21}*1000000", False, "0.00"),
+    # Fila de cada dato en la tabla izquierda (se calculan aquí para no equivocarse)
+    filas = [
+        ("Especificaciones (ficha técnica)", None, None),
+        ("lsl", f"LSL - Mín{eu}", float(f_act["lsl"])),
+        ("nom", f"Nominal{eu}", float(f_act["nominal"])),
+        ("usl", f"USL - Máx{eu}", float(f_act["usl"])),
+        ("tol", f"Tolerancia{eu}", "={usl}-{lsl}"),
+        ("Estadísticos de la muestra", None, None),
+        ("n", "n (muestras)", f"=COUNT({rango})"),
+        ("media", f"Media{eu}", f"=AVERAGE({rango})"),
+        ("sigma", f"Desv. estándar σ{eu}", f"=STDEV({rango})"),
+        ("min", f"Mínimo medido{eu}", f"=MIN({rango})"),
+        ("max", f"Máximo medido{eu}", f"=MAX({rango})"),
+        ("rango", f"Rango{eu}", "={max}-{min}"),
+        ("Índices de capacidad", None, None),
+        ("cp", "Cp", "=({usl}-{lsl})/(6*{sigma})"),
+        ("cpu", "Cpu", "=({usl}-{media})/(3*{sigma})"),
+        ("cpl", "Cpl", "=({media}-{lsl})/(3*{sigma})"),
+        ("cpk", "Cpk", "=MIN({cpu},{cpl})"),
+        ("eval", "Evaluación", '=IF({cpk}>=1.33,"Capaz",IF({cpk}>=1,"Marginal","No capaz"))'),
+        ("p_lsl", "% esperado < LSL", "=NORMDIST({lsl},{media},{sigma},TRUE)"),
+        ("p_usl", "% esperado > USL", "=1-NORMDIST({usl},{media},{sigma},TRUE)"),
+        ("p_tot", "% total fuera", "={p_lsl}+{p_usl}"),
+        ("ppm", "PPM fuera", "={p_tot}*1000000"),
     ]
+    ref = {}
+    r = b + 1
+    for clave, _, valor in filas:
+        if valor is not None:
+            ref[clave] = f"${G}${r}"
+        r += 1
+    ref["obj"] = f"${J}${b + 1}"
 
-    r_act = b + 1
-    for etq, val, dest, fmt in filas_izq:
-        if val is None:
-            ws.merge_cells(start_row=r_act, start_column=6, end_row=r_act, end_column=7)
-            c = ws.cell(row=r_act, column=6, value=etq)
-            c.fill, c.font = fill_cla, f_sub
+    formatos = {"n": "0", "cp": "0.00", "cpu": "0.00", "cpl": "0.00", "cpk": "0.00",
+                "p_lsl": "0.00%", "p_usl": "0.00%", "p_tot": "0.00%", "ppm": "#,##0"}
+
+    # --- Tabla izquierda (F:G) ---
+    _titulo(ws, b, COL_ETQ, COL_VAL, "Estudio de capacidad de proceso")
+    r = b + 1
+    for clave, etiqueta, valor in filas:
+        if valor is None:
+            _titulo(ws, r, COL_ETQ, COL_VAL, clave, fill=FILL_CLA, font=F_SUB)
         else:
-            c1 = ws.cell(row=r_act, column=6, value=etq)
-            c2 = ws.cell(row=r_act, column=7, value=val)
-            c1.font = f_bld if dest else f_nrm
-            c2.font = f_bld if dest else f_nrm
+            if isinstance(valor, str):
+                valor = valor.format(**ref)
+            c1 = ws.cell(row=r, column=COL_ETQ, value=etiqueta)
+            c2 = ws.cell(row=r, column=COL_VAL, value=valor)
+            negrita = clave in ("cpk", "eval")
+            c1.font = c2.font = F_BLD if negrita else F_NRM
             c2.alignment = Alignment(horizontal="right")
-            if fmt:
-                c2.number_format = fmt
-            if etq == "Evaluación":
-                colores = {
-                    "Capaz": ("C6EFCE", "006100"),
-                    "Marginal": ("FFEB9C", "9C6500"),
-                    "No capaz": ("FFC7CE", "9C0006"),
-                }
-                bg, fg = colores.get(cap["evaluacion"], ("FFFFFF", "000000"))
-                c2.fill = PatternFill("solid", fgColor=bg)
-                c2.font = Font(name="Calibri", size=10, bold=True, color=fg)
-            c1.border = c2.border = borde
-        r_act += 1
+            c2.number_format = formatos.get(clave, "0.000")
+            c1.border = c2.border = BORDE
+        r += 1
 
-    # --- TABLA DERECHA: Columnas I (9), J (10) y K (11) ---
-    ws.merge_cells(start_row=b, start_column=9, end_row=b, end_column=11)
-    t2 = ws.cell(row=b, column=9, value="Especificación requerida para Cpk objetivo")
-    t2.fill, t2.font, t2.alignment = fill_osc, f_hdr, Alignment(horizontal="center")
+    # Colores de la evaluación con formato condicional (se actualizan solos)
+    celda_eval = ref["eval"].replace("$", "")
+    for texto, bg, fg in (("Capaz", "C6EFCE", "006100"),
+                          ("Marginal", "FFEB9C", "9C6500"),
+                          ("No capaz", "FFC7CE", "9C0006")):
+        ws.conditional_formatting.add(
+            celda_eval,
+            FormulaRule(formula=[f'{ref["eval"]}="{texto}"'],
+                        fill=PatternFill("solid", fgColor=bg),
+                        font=Font(bold=True, color=fg)),
+        )
 
-    ws.cell(row=b + 1, column=9, value="Cpk objetivo").font = f_bld
-    c_obj = ws.cell(row=b + 1, column=10, value=float(res["cpk_objetivo"]))
-    c_obj.font, c_obj.number_format = f_bld, "0.00"
-    c_obj.fill = PatternFill("solid", fgColor="FFF2CC")
+    # --- Tabla derecha (I:K): nueva ficha técnica para el Cpk objetivo ---
+    _titulo(ws, b, COL_PAR, COL_REQ, "Especificación requerida para Cpk objetivo")
+    ws.cell(row=b + 1, column=COL_PAR, value="Cpk objetivo (editable)").font = F_BLD
+    c_obj = ws.cell(row=b + 1, column=COL_ACT, value=float(res["cpk_objetivo"]))
+    c_obj.font, c_obj.number_format, c_obj.fill = F_BLD, "0.00", FILL_OBJ
 
-    headers_der = ["Parámetro", "Actual (ficha)", "Requerido"]
-    for idx, h_txt in enumerate(headers_der, start=9):
-        ch = ws.cell(row=b + 2, column=idx, value=h_txt)
-        ch.fill, ch.font, ch.border = fill_cla, f_sub, borde
+    for i, h in enumerate(("Parámetro", "Actual (ficha)", "Requerido")):
+        ch = ws.cell(row=b + 2, column=COL_PAR + i, value=h)
+        ch.fill, ch.font, ch.border = FILL_CLA, F_SUB, BORDE
 
+    r_min, r_max = b + 3, b + 5
+    ref["minreq"], ref["maxreq"] = f"${K}${r_min}", f"${K}${r_max}"
     filas_der = [
-        (f"Mín{eu}", f"=G{b+2}", f"=G{b+8}-3*J{b+1}*G{b+9}"),
-        (f"Nominal{eu}", f"=G{b+3}", f"=G{b+8}"),
-        (f"Máx{eu}", f"=G{b+4}", f"=G{b+8}+3*J{b+1}*G{b+9}"),
-        (f"Tolerancia{eu}", f"=J{b+5}-J{b+3}", f"=K{b+5}-K{b+3}"),
-        ("Cpk resultante", f"=G{b+17}", f"=MIN((K{b+5}-G{b+8})/(3*G{b+9}),(G{b+8}-K{b+3})/(3*G{b+9}))"),
+        (f"Mín{eu}", "={lsl}", "={media}-3*{obj}*{sigma}"),
+        (f"Nominal{eu}", "={nom}", "={media}"),
+        (f"Máx{eu}", "={usl}", "={media}+3*{obj}*{sigma}"),
+        (f"Tolerancia{eu}", f"={J}{r_max}-{J}{r_min}", f"={K}{r_max}-{K}{r_min}"),
+        ("Cpk resultante", "={cpk}",
+         f"=MIN(({K}{r_max}-{{media}})/(3*{{sigma}}),({{media}}-{K}{r_min})/(3*{{sigma}}))"),
     ]
+    for i, (param, f_a, f_r) in enumerate(filas_der):
+        rr = b + 3 + i
+        celdas = (ws.cell(row=rr, column=COL_PAR, value=param),
+                  ws.cell(row=rr, column=COL_ACT, value=f_a.format(**ref)),
+                  ws.cell(row=rr, column=COL_REQ, value=f_r.format(**ref)))
+        for c in celdas:
+            c.font = F_BLD if "Cpk" in param else F_NRM
+            c.border = BORDE
+        celdas[1].number_format = celdas[2].number_format = "0.00" if "Cpk" in param else "0.000"
 
-    for offset, (param, f_actual, f_req) in enumerate(filas_der):
-        r_d = b + 3 + offset
-        c_p = ws.cell(row=r_d, column=9, value=param)
-        c_a = ws.cell(row=r_d, column=10, value=f_actual)
-        c_r = ws.cell(row=r_d, column=11, value=f_req)
-        c_p.font = f_bld if "Cpk" in param else f_nrm
-        c_a.font = f_bld if "Cpk" in param else f_nrm
-        c_r.font = f_bld if "Cpk" in param else f_nrm
-        c_a.number_format = c_r.number_format = "0.00"
-        c_p.border = c_a.border = c_r.border = borde
+    # --- Puntos de la curva normal (M:N) ---
+    ws.cell(row=b, column=COL_X, value=f"X{eu}").font = F_SUB
+    ws.cell(row=b, column=COL_Y, value="Densidad").font = F_SUB
+    # El eje X cubre la curva y también los límites de la ficha
+    x_ini = f"MIN({ref['lsl']},{ref['media']}-4*{ref['sigma']})"
+    x_fin = f"MAX({ref['usl']},{ref['media']}+4*{ref['sigma']})"
+    X = get_column_letter(COL_X)
+    fila_x1 = b + 1
+    for i in range(N_PUNTOS):
+        rr = fila_x1 + i
+        cx = ws.cell(row=rr, column=COL_X,
+                     value=f"={x_ini}+{i}*({x_fin}-{x_ini})/{N_PUNTOS - 1}")
+        cy = ws.cell(row=rr, column=COL_Y,
+                     value=f"=NORMDIST({X}{rr},{ref['media']},{ref['sigma']},FALSE)")
+        cx.number_format, cy.number_format = "0.000", "0.000"
+    fila_xn = fila_x1 + N_PUNTOS - 1
+    y_max = f"MAX(${get_column_letter(COL_Y)}${fila_x1}:${get_column_letter(COL_Y)}${fila_xn})*1.05"
 
-    # --- TABLA DE CURVA NORMAL DINÁMICA (Columnas M=13 y N=14) + GRÁFICO NATIVO ---
-    ws.cell(row=b, column=13, value=f"X{eu}").font = f_sub
-    ws.cell(row=b, column=14, value="Densidad normal").font = f_sub
+    # --- Líneas verticales (P:R): 2 puntos por línea ---
+    ws.cell(row=b, column=COL_LIN_N, value="Línea").font = F_SUB
+    ws.cell(row=b, column=COL_LIN_X, value="X").font = F_SUB
+    ws.cell(row=b, column=COL_LIN_Y, value="Y").font = F_SUB
+    lineas = [
+        ("LSL ficha", ref["lsl"], "C00000", "solid"),
+        ("USL ficha", ref["usl"], "C00000", "solid"),
+        ("Nominal", ref["nom"], "7F7F7F", "dash"),
+        ("Mín req.", f"${K}${r_min}", "2E7D32", "dash"),
+        ("Máx req.", f"${K}${r_max}", "2E7D32", "dash"),
+    ]
+    filas_lineas = []
+    rr = b + 1
+    for nombre, celda_x, _, _ in lineas:
+        filas_lineas.append(rr)
+        for y in ("0", y_max):  # punto inferior y punto superior de la línea
+            ws.cell(row=rr, column=COL_LIN_N, value=nombre)
+            ws.cell(row=rr, column=COL_LIN_X, value=f"={celda_x}").number_format = "0.000"
+            ws.cell(row=rr, column=COL_LIN_Y, value=f"={y}").number_format = "0.000"
+            rr += 1
 
-    n_puntos = 60
-    for i in range(n_puntos):
-        r_c = b + 1 + i
-        f_x = f"=($G${b+8}-4*$G${b+9})+{i}*(8*$G${b+9}/{n_puntos-1})"
-        f_y = f"=NORMDIST(M{r_c},$G${b+8},$G${b+9},FALSE)"
-        cx = ws.cell(row=r_c, column=13, value=f_x)
-        cy = ws.cell(row=r_c, column=14, value=f_y)
-        cx.number_format = "0.00"
-        cy.number_format = "0.000"
-
+    # --- Gráfico ---
     chart = ScatterChart()
-    chart.title = f"Capacidad de Proceso - {nombre_variable}"
-    chart.style = 2
+    chart.title = f"Capacidad de proceso - {nombre_variable}"
     chart.x_axis.title = f"Medición{eu}"
     chart.y_axis.title = "Densidad"
-    chart.legend = None
-    chart.width = 14
-    chart.height = 8
+    chart.x_axis.delete = False   # openpyxl 3.1 oculta los ejes si no se indica
+    chart.y_axis.delete = False
+    chart.x_axis.number_format = "0.00"
+    chart.y_axis.majorGridlines = None
+    chart.x_axis.majorGridlines = None
+    chart.legend.position = "b"
+    chart.width, chart.height = 22, 11
 
-    xvalues = Reference(ws, min_col=13, min_row=b + 1, max_row=b + n_puntos)
-    yvalues = Reference(ws, min_col=14, min_row=b + 1, max_row=b + n_puntos)
-    serie = Series(yvalues, xvalues, title="Distribución Normal")
-    serie.graphicalProperties.line.solidFill = "1F4E78"
-    serie.graphicalProperties.line.width = 22000
-    chart.series.append(serie)
+    xs = Reference(ws, min_col=COL_X, min_row=fila_x1, max_row=fila_xn)
+    ys = Reference(ws, min_col=COL_Y, min_row=fila_x1, max_row=fila_xn)
+    curva = Series(ys, xs, title="Distribución normal")
+    curva.smooth = True
+    curva.marker.symbol = "none"
+    curva.graphicalProperties.line.solidFill = "1F4E78"
+    curva.graphicalProperties.line.width = 28000
+    chart.series.append(curva)
 
-    ws.add_chart(chart, f"I{b+9}")
+    for (nombre, _, color, estilo), fila_l in zip(lineas, filas_lineas):
+        xs_l = Reference(ws, min_col=COL_LIN_X, min_row=fila_l, max_row=fila_l + 1)
+        ys_l = Reference(ws, min_col=COL_LIN_Y, min_row=fila_l, max_row=fila_l + 1)
+        s = Series(ys_l, xs_l, title=nombre)
+        s.marker.symbol = "none"
+        s.smooth = False
+        s.graphicalProperties.line.solidFill = color
+        s.graphicalProperties.line.width = 19000
+        s.graphicalProperties.line.dashStyle = estilo
+        chart.series.append(s)
 
-    anchos = {6: 26, 7: 13, 9: 18, 10: 14, 11: 14, 13: 11, 14: 14}
-    for col_idx, ancho in anchos.items():
-        letra = get_column_letter(col_idx)
-        ws.column_dimensions[letra].width = max(ws.column_dimensions[letra].width or 0, ancho)
+    ws.add_chart(chart, f"{get_column_letter(COL_ETQ)}{b + 25}")  # debajo de las tablas
+
+    anchos = {COL_ETQ: 26, COL_VAL: 13, COL_PAR: 22, COL_ACT: 14, COL_REQ: 14,
+              COL_X: 10, COL_Y: 10, COL_LIN_N: 11, COL_LIN_X: 9, COL_LIN_Y: 9}
+    for col, ancho in anchos.items():
+        ws.column_dimensions[get_column_letter(col)].width = ancho
+
+    return ref
 
 
+# ----------------------------------------------------------------------------
+# Hoja Resumen
+# ----------------------------------------------------------------------------
+def _escribir_resumen(wb, resumen, meta):
+    if "Resumen" in wb.sheetnames:
+        del wb["Resumen"]
+    ws = wb.create_sheet("Resumen", 1)
+    ws["A1"] = f"Resumen de capacidad de proceso - {meta['titulo']}"
+    ws["A1"].font = Font(name="Calibri", size=13, bold=True, color="1F4E78")
+    ws["A2"] = f"Lote: {meta['lote']}"
 
-    _, _, rango_datos = _obtener_rango_muestras(ws, fila_base)
-    f_act = res["ficha_actual"]
-    cap = res["capacidad"]
-    u = res["unidad"]
-    eu = f" ({u})" if u else ""
-    b = fila_base
+    columnas = [("Variable", None, None), ("n", "n", "0"), ("Media", "media", "0.000"),
+                ("σ", "sigma", "0.000"), ("LSL", "lsl", "0.000"), ("USL", "usl", "0.000"),
+                ("Cp", "cp", "0.00"), ("Cpk", "cpk", "0.00"), ("Evaluación", "eval", None),
+                ("PPM fuera", "ppm", "#,##0"), ("Mín req.", "minreq", "0.000"),
+                ("Máx req.", "maxreq", "0.000")]
+    for j, (titulo, _, _) in enumerate(columnas, start=1):
+        c = ws.cell(row=4, column=j, value=titulo)
+        c.fill, c.font, c.border = FILL_OSC, F_HDR, BORDE
+        c.alignment = Alignment(horizontal="center")
 
-    # --- TABLA IZQUIERDA: Columnas D (4) y E (5) ---
-    ws.merge_cells(start_row=b, start_column=4, end_row=b, end_column=5)
-    t1 = ws.cell(row=b, column=4, value="Estudio de capacidad de proceso")
-    t1.fill, t1.font, t1.alignment = fill_osc, f_hdr, Alignment(horizontal="center")
-
-    filas_izq = [
-        ("Especificaciones (ficha técnica)", None, True, None),
-        (f"LSL - Mín{eu}", float(f_act["lsl"]), False, "0.00"),
-        (f"Nominal{eu}", float(f_act["nominal"]), False, "0.00"),
-        (f"USL - Máx{eu}", float(f_act["usl"]), False, "0.00"),
-        (f"Tolerancia{eu}", f"=E{b+4}-E{b+2}", False, "0.00"),
-        ("Estadísticos de la muestra", None, True, None),
-        ("n (muestras)", f"=COUNT({rango_datos})", False, "0"),
-        (f"Media{eu}", f"=AVERAGE({rango_datos})", False, "0.000"),
-        (f"Desv. estándar σ{eu}", f"=STDEV.S({rango_datos})", False, "0.000"),
-        (f"Mínimo medido{eu}", f"=MIN({rango_datos})", False, "0.00"),
-        (f"Máximo medido{eu}", f"=MAX({rango_datos})", False, "0.00"),
-        (f"Rango{eu}", f"=E{b+11}-E{b+10}", False, "0.00"),
-        ("Índices de capacidad", None, True, None),
-        ("Cp", f"=(E{b+4}-E{b+2})/(6*E{b+9})", False, "0.00"),
-        ("Cpu", f"=(E{b+4}-E{b+8})/(3*E{b+9})", False, "0.00"),
-        ("Cpl", f"=(E{b+8}-E{b+2})/(3*E{b+9})", False, "0.00"),
-        ("Cpk", f"=MIN(E{b+15},E{b+16})", True, "0.00"),
-        ("Evaluación", f'=IF(E{b+17}>=1.33,"Capaz",IF(E{b+17}>=1,"Marginal","No capaz"))', True, None),
-        ("% esperado < LSL", f"=NORM.DIST(E{b+2},E{b+8},E{b+9},TRUE)", False, "0.00%"),
-        ("% esperado > USL", f"=1-NORM.DIST(E{b+4},E{b+8},E{b+9},TRUE)", False, "0.00%"),
-        ("% total fuera", f"=E{b+19}+E{b+20}", False, "0.00%"),
-        ("PPM fuera", f"=E{b+21}*1000000", False, "0.00"),
-    ]
-
-    r_act = b + 1
-    for etq, val, dest, fmt in filas_izq:
-        if val is None:
-            ws.merge_cells(start_row=r_act, start_column=4, end_row=r_act, end_column=5)
-            c = ws.cell(row=r_act, column=4, value=etq)
-            c.fill, c.font = fill_cla, f_sub
+    fila = 5
+    for nombre, (hoja, ref) in resumen.items():
+        ws.cell(row=fila, column=1, value=nombre).border = BORDE
+        if ref is None:
+            c = ws.cell(row=fila, column=2, value="No aplica")
+            c.font = Font(italic=True, color="9C0006")
         else:
-            c1 = ws.cell(row=r_act, column=4, value=etq)
-            c2 = ws.cell(row=r_act, column=5, value=val)
-            c1.font = f_bld if dest else f_nrm
-            c2.font = f_bld if dest else f_nrm
-            c2.alignment = Alignment(horizontal="right")
-            if fmt:
-                c2.number_format = fmt
-            if etq == "Evaluación":
-                colores = {
-                    "Capaz": ("C6EFCE", "006100"),
-                    "Marginal": ("FFEB9C", "9C6500"),
-                    "No capaz": ("FFC7CE", "9C0006"),
-                }
-                bg, fg = colores.get(cap["evaluacion"], ("FFFFFF", "000000"))
-                c2.fill = PatternFill("solid", fgColor=bg)
-                c2.font = Font(name="Calibri", size=10, bold=True, color=fg)
-            c1.border = c2.border = borde
-        r_act += 1
+            h = quote_sheetname(hoja)
+            for j, (_, clave, fmt) in enumerate(columnas[1:], start=2):
+                c = ws.cell(row=fila, column=j, value=f"={h}!{ref[clave]}")
+                c.border = BORDE
+                if fmt:
+                    c.number_format = fmt
+        fila += 1
 
-    # --- TABLA DERECHA: Columnas G (7), H (8) e I (9) ---
-    ws.merge_cells(start_row=b, start_column=7, end_row=b, end_column=9)
-    t2 = ws.cell(row=b, column=7, value="Especificación requerida para Cpk objetivo")
-    t2.fill, t2.font, t2.alignment = fill_osc, f_hdr, Alignment(horizontal="center")
-
-    ws.cell(row=b + 1, column=7, value="Cpk objetivo").font = f_bld
-    c_obj = ws.cell(row=b + 1, column=8, value=float(res["cpk_objetivo"]))
-    c_obj.font, c_obj.number_format = f_bld, "0.00"
-    c_obj.fill = PatternFill("solid", fgColor="FFF2CC")
-
-    headers_der = ["Parámetro", "Actual (ficha)", "Requerido"]
-    for idx, h_txt in enumerate(headers_der, start=7):
-        ch = ws.cell(row=b + 2, column=idx, value=h_txt)
-        ch.fill, ch.font, ch.border = fill_cla, f_sub, borde
-
-    filas_der = [
-        (f"Mín{eu}", f"=E{b+2}", f"=E{b+8}-3*H{b+1}*E{b+9}"),
-        (f"Nominal{eu}", f"=E{b+3}", f"=E{b+8}"),
-        (f"Máx{eu}", f"=E{b+4}", f"=E{b+8}+3*H{b+1}*E{b+9}"),
-        (f"Tolerancia{eu}", f"=H{b+5}-H{b+3}", f"=I{b+5}-I{b+3}"),
-        ("Cpk resultante", f"=E{b+17}", f"=MIN((I{b+5}-E{b+8})/(3*E{b+9}),(E{b+8}-I{b+3})/(3*E{b+9}))"),
-    ]
-
-    for offset, (param, f_actual, f_req) in enumerate(filas_der):
-        r_d = b + 3 + offset
-        c_p = ws.cell(row=r_d, column=7, value=param)
-        c_a = ws.cell(row=r_d, column=8, value=f_actual)
-        c_r = ws.cell(row=r_d, column=9, value=f_req)
-        c_p.font = f_bld if "Cpk" in param else f_nrm
-        c_a.font = f_bld if "Cpk" in param else f_nrm
-        c_r.font = f_bld if "Cpk" in param else f_nrm
-        c_a.number_format = c_r.number_format = "0.00"
-        c_p.border = c_a.border = c_r.border = borde
-
-    # --- TABLA DE CURVA NORMAL DINÁMICA (Columnas K=11 y L=12) + GRÁFICO NATIVO ---
-    ws.cell(row=b, column=11, value=f"X{eu}").font = f_sub
-    ws.cell(row=b, column=12, value="Densidad normal").font = f_sub
-
-    n_puntos = 60
-    for i in range(n_puntos):
-        r_c = b + 1 + i
-        f_x = f"=($E${b+8}-4*$E${b+9})+{i}*(8*$E${b+9}/{n_puntos-1})"
-        f_y = f"=NORM.DIST(K{r_c},$E${b+8},$E${b+9},FALSE)"
-        cx = ws.cell(row=r_c, column=11, value=f_x)
-        cy = ws.cell(row=r_c, column=12, value=f_y)
-        cx.number_format = "0.00"
-        cy.number_format = "0.000"
-
-    chart = ScatterChart()
-    chart.title = f"Capacidad de Proceso - {nombre_variable}"
-    chart.style = 2
-    chart.x_axis.title = f"Medición{eu}"
-    chart.y_axis.title = "Densidad"
-    chart.legend = None
-    chart.width = 14
-    chart.height = 8
-
-    xvalues = Reference(ws, min_col=11, min_row=b + 1, max_row=b + n_puntos)
-    yvalues = Reference(ws, min_col=12, min_row=b + 1, max_row=b + n_puntos)
-    serie = Series(yvalues, xvalues, title="Distribución Normal")
-    serie.graphicalProperties.line.solidFill = "1F4E78"
-    serie.graphicalProperties.line.width = 22000
-    chart.series.append(serie)
-
-    ws.add_chart(chart, f"G{b+9}")
-
-    anchos = {4: 26, 5: 13, 7: 18, 8: 14, 9: 14, 11: 11, 12: 14}
-    for col_idx, ancho in anchos.items():
-        letra = get_column_letter(col_idx)
-        ws.column_dimensions[letra].width = max(ws.column_dimensions[letra].width or 0, ancho)
+    rango_eval = f"I5:I{fila - 1}"
+    for texto, bg, fg in (("Capaz", "C6EFCE", "006100"),
+                          ("Marginal", "FFEB9C", "9C6500"),
+                          ("No capaz", "FFC7CE", "9C0006")):
+        ws.conditional_formatting.add(
+            rango_eval,
+            FormulaRule(formula=[f'I5="{texto}"'],
+                        fill=PatternFill("solid", fgColor=bg),
+                        font=Font(bold=True, color=fg)))
+    ws.column_dimensions["A"].width = 28
+    for j in range(2, len(columnas) + 1):
+        ws.column_dimensions[get_column_letter(j)].width = 12
 
 
+# ----------------------------------------------------------------------------
+# Flujo principal
+# ----------------------------------------------------------------------------
 def mostrar_resumen_consola(reporte):
-    """Imprime los resultados del estudio en la terminal."""
     print(f"\nProducto: {reporte['meta']['titulo']} | Lote: {reporte['meta']['lote']}\n")
     for nombre, res in reporte["estudios"].items():
         if not res["aplica"]:
             print(f"✘ {nombre.upper()}: {res['motivo']}\n")
             continue
         est, cap = res["estadisticos"], res["capacidad"]
-        f_act, f_nue, u = res["ficha_actual"], res["nueva_ficha"], res["unidad"]
+        f_act, f_nue, u = res["ficha_actual"], res["nueva_ficha"], res["unidad"].strip()
         print(f"✔ {nombre.upper()} (n = {est['n']})")
         print(f"  Media: {est['media']:.3f} {u} | σ: {est['sigma']:.3f} {u}")
-        print(f"  Cp: {cap['cp']:.2f} | Cpk: {cap['cpk']:.2f} ({cap['evaluacion']}) | PPM: {cap['ppm_fuera']:.1f}")
-        print(f"  Ficha actual -> Mín: {f_act['lsl']:.2f} | Nom: {f_act['nominal']:.2f} | Máx: {f_act['usl']:.2f}")
-        print(f"  Requerido    -> Mín: {f_nue['min_req']:.2f} | Nom: {f_nue['nom_req']:.2f} | Máx: {f_nue['max_req']:.2f}\n")
+        print(f"  Cp: {cap['cp']:.2f} | Cpk: {cap['cpk']:.2f} ({cap['evaluacion']}) | PPM: {cap['ppm_fuera']:,.0f}")
+        print(f"  Ficha actual -> Mín: {f_act['lsl']:.3f} | Nom: {f_act['nominal']:.3f} | Máx: {f_act['usl']:.3f}")
+        print(f"  Requerido    -> Mín: {f_nue['min_req']:.3f} | Nom: {f_nue['nom_req']:.3f} | Máx: {f_nue['max_req']:.3f}\n")
 
 
 def generar_excel_dinamico(ruta_entrada, reporte):
-    """Escribe las tablas con fórmulas y gráficos dinámicos en el archivo Excel."""
     ruta_entrada = Path(ruta_entrada)
     ruta_salida = ruta_entrada.with_name(f"{ruta_entrada.stem}_DINAMICO.xlsx")
     wb = openpyxl.load_workbook(ruta_entrada)
 
+    resumen = {}
     for nombre_var, res in reporte["estudios"].items():
-        ws_dest, fila_enc = _buscar_destino_variable(wb, nombre_var)
-        print(f"   -> Procesando '{nombre_var}' en hoja '{ws_dest.title}' (fila {fila_enc})")
-        _escribir_estudio_dinamico(ws_dest, fila_enc, nombre_var, res)
+        ws, fila_enc, creada = _buscar_destino_variable(wb, nombre_var)
+        if creada and res.get("aplica"):
+            # Hoja nueva: se copian las muestras apiladas en la columna B
+            ws.cell(row=fila_enc, column=1, value="Muestra #").font = F_BLD
+            ws.cell(row=fila_enc, column=2, value=nombre_var).font = F_BLD
+            for i, v in enumerate(res["muestras"], start=1):
+                ws.cell(row=fila_enc + i, column=1, value=i)
+                ws.cell(row=fila_enc + i, column=2, value=float(v))
+        print(f"   -> '{nombre_var}' en hoja '{ws.title}' (encabezado fila {fila_enc})")
+        resumen[nombre_var] = (ws.title, _escribir_estudio(ws, fila_enc, nombre_var, res))
 
+    # Las variables "No aplica" que no tienen hoja propia no deben crear hojas vacías
+    for nombre in list(resumen):
+        hoja, ref = resumen[nombre]
+        if ref is None and hoja in wb.sheetnames and wb[hoja].max_row <= 8 \
+                and _buscar_fila_encabezado(wb[hoja]) is None:
+            del wb[hoja]
+
+    _escribir_resumen(wb, resumen, reporte["meta"])
+
+    # Que Excel recalcule todas las fórmulas al abrir el archivo
+    wb.calculation.fullCalcOnLoad = True
     wb.save(ruta_salida)
     print(f"\n✔ Archivo dinámico guardado en:\n{ruta_salida}")
+    return ruta_salida
+
+
+def _resolver_ruta_excel():
+    """Usa RUTA_EXCEL de datos.py; si no existe, busca el Excel en la carpeta del script."""
+    ruta = Path(RUTA_EXCEL)
+    if ruta.exists():
+        return ruta
+    carpeta = Path(__file__).resolve().parent
+    candidatos = [p for p in carpeta.glob("*.xlsx")
+                  if "_DINAMICO" not in p.stem and not p.name.startswith("~$")]
+    if candidatos:
+        print(f"Aviso: no existe '{ruta}'. Se usará '{candidatos[0].name}'.")
+        return candidatos[0]
+    return ruta
 
 
 def menu():
-    ruta_actual = Path(RUTA_EXCEL)
+    ruta_actual = _resolver_ruta_excel()
     cpk_objetivo = 1.0
 
     while True:
         print("\n" + "=" * 50)
         print("  ESTUDIO DE CAPACIDAD DE PROCESO")
         print("=" * 50)
+        print(f"Archivo: {ruta_actual.name}")
+        print(f"Cpk objetivo: {cpk_objetivo:.2f}")
+        print("-" * 50)
         print("1. Generar estudio dinámico en Excel")
         print("2. Ver resultados en consola (sin modificar Excel)")
-        print("3. Salir")
+        print("3. Cambiar Cpk objetivo")
+        print("4. Salir")
         print("=" * 50)
 
-        opcion = input("Selecciona una opción (1-3): ").strip()
+        opcion = input("Selecciona una opción (1-4): ").strip()
 
-        if opcion == "1":
+        if opcion in ("1", "2"):
             datos_lote = preparar_datos_completos(ruta_actual)
-            if datos_lote:
-                reporte = analizar_lote_completo(datos_lote, cpk_objetivo=cpk_objetivo)
+            if not datos_lote:
+                continue
+            reporte = analizar_lote_completo(datos_lote, cpk_objetivo=cpk_objetivo)
+            if opcion == "2":
+                mostrar_resumen_consola(reporte)
+            else:
                 try:
                     generar_excel_dinamico(ruta_actual, reporte)
                 except PermissionError:
-                    print("\n✘ Error: Cierra el archivo Excel antes de generar el reporte.")
-
-        elif opcion == "2":
-            datos_lote = preparar_datos_completos(ruta_actual)
-            if datos_lote:
-                reporte = analizar_lote_completo(datos_lote, cpk_objetivo=cpk_objetivo)
-                mostrar_resumen_consola(reporte)
-
+                    print("\n✘ Error: cierra el archivo _DINAMICO en Excel y vuelve a intentarlo.")
         elif opcion == "3":
+            try:
+                nuevo = float(input("Nuevo Cpk objetivo (ej. 1.33): ").replace(",", "."))
+                if nuevo <= 0:
+                    raise ValueError
+                cpk_objetivo = nuevo
+            except ValueError:
+                print("Valor no válido.")
+        elif opcion == "4":
             print("Saliendo del programa...")
             break
         else:
-            print("Opción no válida. Elige entre 1 y 3.")
+            print("Opción no válida. Elige entre 1 y 4.")
 
 
 if __name__ == "__main__":
