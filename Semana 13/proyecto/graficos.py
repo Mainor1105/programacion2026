@@ -38,6 +38,9 @@ Compruebe: python verificar.py graficos
 # Escriba TODO su código debajo de esta línea
 import matplotlib.pyplot as plt
 
+from analisis import filtrar_periodo
+
+
 # Escriba TODO su código debajo de esta línea
 def graficar_tendencias(df):
   serie_x = "Año"
@@ -53,3 +56,33 @@ if __name__ == "__main__":
     from datos import preparar_datos
     df = preparar_datos()
     print("\nResumen:", graficar_tendencias(df))
+    
+
+
+def grafico_periodo(df, inicio, fin, ruta_salida):
+    """Filtra un periodo, grafica nacimientos y defunciones y guarda la imagen."""
+    datos_periodo = filtrar_periodo(df, inicio, fin)
+
+    plt.figure(figsize=(10, 5))
+    plt.plot(
+        datos_periodo["Año"],
+        datos_periodo["Nacimientos"],
+        marker="o",
+        label="Nacimientos",
+    )
+    plt.plot(
+        datos_periodo["Año"],
+        datos_periodo["Defunciones"],
+        marker="s",
+        label="Defunciones",
+    )
+
+    plt.title(f"Nacimientos y Defunciones ({inicio} - {fin})")
+    plt.xlabel("Año")
+    plt.ylabel("Cantidad")
+    plt.legend()
+    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.tight_layout()
+
+    plt.savefig(ruta_salida)
+

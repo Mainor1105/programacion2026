@@ -34,8 +34,12 @@ Compruebe: python verificar.py app
 """
 
 # Escriba TODO su código debajo de esta línea
+from pathlib import Path
+from graficos import grafico_periodo 
 
-#import matplotlib.pyplot as plt
+CARPETA = Path(__file__).parent
+
+import matplotlib.pyplot as plt
 from datos import preparar_datos
 from analisis import (
     resumen,
@@ -45,6 +49,7 @@ from analisis import (
     mi_pregunta,
 )
 
+from graficos import graficar_tendencias
 
 def main():
     df = preparar_datos()
@@ -133,10 +138,21 @@ def main():
             print(f"• Año con menos defunciones: {a_min_def} ({c_min_def:,})")
 
         elif opcion == "6":
-            print("Opción 6 (Gráfico de tendencia) pendiente de implementar.")
+            graficar_tendencias(df)   
+            plt.show()
 
         elif opcion == "7":
-            print("Opción 7 (Gráfico de un periodo) pendiente de implementar.")
+            try:
+                inicio = int(input("Ingrese el año inicial: "))
+                fin = int(input("Ingrese el año final: "))
+            except ValueError:
+                print("Por favor, ingrese un número válido para los años.")
+                continue
+
+            ruta_img = CARPETA / "grafico_periodo.png"
+            grafico_periodo(df, inicio, fin, ruta_img)
+            print(f"Gráfico guardado en: {ruta_img}")
+            plt.show()
 
         elif opcion == "0":
             input("Saliendo del programa... Presione Enter para continuar")
