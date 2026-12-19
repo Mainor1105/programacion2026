@@ -36,10 +36,52 @@ Revisamos:  python comprobar.py
 """
 
 # Escribimos TODO nuestro código debajo de esta línea
+import csv
 
+def a_gwh(kwh):
+     gwh = kwh / 1000000
+     return round(gwh, 1)
 
-
+def pedir_anio(minimo, maximo):
+     while True:
+          texto_ingresado = input(f"ingrese un año entre {minimo} y {maximo}: ")
+          
+          try:
+               anio =  int(texto_ingresado)
+               if minimo <= anio <= maximo:
+                 return anio
+               else:
+                 print (f"Error: el año debe estar entre {minimo} y {maximo}")
+               
+          except ValueError:
+           print("Error: debe escribir un numero valido.")
+           
 
 if __name__ == "__main__":
-     pass
-     #TODO Aquí va el código de pruebas de este modulo
+     anio_elegido = pedir_anio(2019, 2026)
+     total_kwh = 0.0
+     ruta_csv = "generacion_electrica_cr.csv"
+     
+#filtrar 2021 eolica tejona
+     with open(ruta_csv, mode="r", encoding="utf-8") as archivo:
+        lector = csv.DictReader(archivo)
+        
+        for fila in lector:
+            anio = fila["Año"].strip()
+            fuente = fila["Fuente"].strip().lower().replace("ó", "o")
+            planta = fila["Planta"].strip().lower()
+            
+            if anio == str(anio_elegido) and fuente == "eolica" and planta == "tejona":
+                # Sumamos punta, valle y noche de cada mes al acumulador total
+                punta = float(fila["Energia_Punta"])
+                valle = float(fila["Energia_Valle"])
+                noche = float(fila["Energia_Noche"])
+                total_kwh = total_kwh + punta + valle + noche
+
+    # Usamos el Requisito 1 (a_gwh) con el total de kWh calculado del CSV
+total_gwh = a_gwh(total_kwh)
+
+
+print("Planta Tejona (Eolica) - Año:", anio_elegido)
+print("Total acumulado en kwh:", total_kwh)
+print("Resultado en Gwh:", total_gwh)
