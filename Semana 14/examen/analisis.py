@@ -73,3 +73,45 @@ def resumen(datos):
         "total_gwh": total_gwh,
         "porcentaje_hidrica": porcentaje_hidrica
     }
+def planta_record(datos, anio):
+    # Filtramos los datos por el año solicitado
+    datos_anio = datos[datos["Año"] == anio]
+
+    # Si ese año no existe en la tabla, devolvemos None
+    if len(datos_anio) == 0:
+        return None
+
+    # Sumamos la energía de todos los meses por cada planta
+    totales_planta = datos_anio.groupby("Planta")["Energia_Total"].sum()
+
+    # Obtenemos la planta con mayor producción y convertimos su energía a entero normal
+    mejor_planta = str(totales_planta.idxmax())
+    energia_maxima = int(totales_planta.max())
+
+    return (mejor_planta, energia_maxima)
+
+if __name__ == "__main__":
+    # Pedimos la tabla a datos.py; si es None, detenemos la prueba
+    tabla = preparar_datos()
+
+    if tabla is not None:
+        # Probamos resumen con la tabla completa y con una vacía
+        print("Resumen general:", resumen(tabla))
+        print("Resumen vacío:", resumen(tabla.iloc[0:0]))
+
+        # Probamos resumen con nuestro año (2021) para llenar la casilla 2.3
+        datos_2021 = tabla[tabla["Año"] == 2021]
+        print("Resumen 2021:", resumen(datos_2021))
+
+        # Probamos planta_record con 2021 y con un año inexistente
+        record_nombre, record_kwh = planta_record(tabla, 2021)
+        print("Planta récord 2021:", record_nombre, "-", record_kwh, "kWh")
+        print("Planta récord 2010:", planta_record(tabla, 2010))
+
+        # Comparamos con nuestra planta (Tejona) en 2021
+        tejona_kwh = int(datos_2021[datos_2021["Planta"] == "Tejona"]["Energia_Total"].sum())
+        if record_nombre == "Tejona":
+            print("¿Es la récord?: sí | Faltante: ninguno")
+        else:
+            faltante_gwh = round((record_kwh - tejona_kwh) / 1000000, 1)
+            print("¿Es la récord?: no | GWh faltantes:", faltante_gwh)
