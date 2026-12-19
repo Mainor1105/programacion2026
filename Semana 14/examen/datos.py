@@ -71,6 +71,6 @@ if __name__ =="__main__":
       filtro = resultado[(resultado["Año"] == 2021) & (resultado["Planta"] == "Tejona")]
                
                # Contamos cuántas filas (meses) tiene exactamente
-cantidad_filas = len(filtro)
-print("Cantidad de filas (meses) de Tejona en 2021:", cantidad_filas)
-print(filtro)
+      cantidad_filas = len(filtro)
+      print("Cantidad de filas (meses) de Tejona en 2021:", cantidad_filas)
+      print(filtro)

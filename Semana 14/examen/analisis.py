@@ -40,3 +40,36 @@ Revisamos:  python comprobar.py
 """
 
 # Escribimos TODO nuestro código debajo de esta línea
+
+from datos import preparar_datos
+
+
+def analizar_planta_anio(datos, planta, anio):
+     filtro = datos[(datos["Planta"] ==planta)&(datos["Año"]==anio)]
+     
+     meses = len(filtro)
+     total_kwh = filtro["Energia_Total"].sum()
+     total_gwh = round(total_kwh / 1000000, 1)
+    
+     return meses, total_kwh, total_gwh
+
+def total_gwh(kwh):
+    # Convierte kWh a GWh con un decimal
+    return round(kwh / 1000000, 1)
+def analizar_fuente_anio(datos,fuente,anio):
+     filtro = datos[(datos["Fuente"] ==fuente)&(datos["Año"]==anio)]
+     
+     total_kwh = filtro["Energia_total"]
+     return total_gwh(total_kwh)
+
+if __name__ == "__main__":
+     tabla = preparar_datos()
+     
+     if tabla is not None:
+          meses, kwh, gwh = analizar_planta_anio(tabla, "Tejona", 2021)
+          print("Meses registrados de tejona año 2021:", meses)
+          print("Energia total de tejona en 2021(Gwh):", gwh)
+          
+gwh_eolica = analizar_fuente_anio(tabla, "Eólica", 2021)
+print ("Energia total eolica en 2021(Gwh):", gwh_eolica)
+     
