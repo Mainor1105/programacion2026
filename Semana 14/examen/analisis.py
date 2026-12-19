@@ -58,12 +58,12 @@ def resumen(datos):
 
     # Sumamos la energía total y la pasamos a GWh con un decimal
     energia_total = datos["Energia_Total"].sum()
-    total_gwh = round(energia_total / 1000000, 1)
+    total_gwh = float(round(energia_total / 1000000, 1))
 
     # Calculamos el porcentaje que corresponde a fuente Hídrica
     energia_hidrica = datos[datos["Fuente"] == "Hídrica"]["Energia_Total"].sum()
     if energia_total > 0:
-        porcentaje_hidrica = round((energia_hidrica / energia_total) * 100, 1)
+        porcentaje_hidrica = float(round((energia_hidrica / energia_total) * 100, 1))
     else:
         porcentaje_hidrica = 0.0
 
