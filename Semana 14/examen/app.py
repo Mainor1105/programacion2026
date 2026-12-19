@@ -41,3 +41,54 @@ Revisamos:  python comprobar.py
 """
 
 # Escribimos TODO nuestro código debajo de esta línea
+from pathlib import Path
+from datos import preparar_datos
+from analisis import resumen, planta_record, total_gwh
+from graficos import graficar_por_anio
+
+def pedir_anio(minimo, maximo):
+    # Solicita un año entero válido dentro del rango permitido
+    while True:
+        entrada = input(f"Ingrese un año entre {minimo} y {maximo}: ").strip()
+        try:
+            anio = int(entrada)
+            if minimo <= anio <= maximo:
+                return anio
+            else:
+                print(f"Error: el año debe estar entre {minimo} y {maximo}.")
+        except ValueError:
+            print("Error: debe ingresar un número entero válido.")
+
+def mostrar_menu():
+    # Muestra las opciones disponibles en pantalla
+    print("\n--- SISTEMA DE GENERACIÓN ELÉCTRICA CR ---")
+    print("1. Resumen general")
+    print("2. Planta récord de un año")
+    print("3. Gráfico de generación por año")
+    print("0. Salir")
+
+def main():
+    # Cargamos la tabla una sola vez al iniciar el programa
+    tabla = preparar_datos()
+    if tabla is None:
+        print("Error: no se pudieron cargar los datos.")
+        return
+
+    # Calculamos el primer y último año disponibles en la tabla
+    anio_minimo = int(tabla["Año"].min())
+    anio_maximo = int(tabla["Año"].max())
+
+    while True:
+        mostrar_menu()
+        opcion = input("Seleccione una opción: ").strip()
+
+        if opcion == "0":
+            print("Programa finalizado. ¡Hasta luego!")
+            break
+        elif opcion == "1":
+            # Obtenemos el diccionario del resumen y mostramos sus cuatro valores
+            datos_resumen = resumen(tabla)
+            print("Registros:", datos_resumen["registros"])
+            print("Plantas distintas:", datos_resumen["plantas"])
+            print("Total GWh:", datos_resumen["total_gwh"])
+            print("Porcentaje hídrica:", datos_resumen["porcentaje_hidrica"], "%")
