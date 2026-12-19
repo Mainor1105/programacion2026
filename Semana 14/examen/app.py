@@ -43,7 +43,7 @@ Revisamos:  python comprobar.py
 # Escribimos TODO nuestro código debajo de esta línea
 from pathlib import Path
 from datos import preparar_datos
-from analisis import resumen, planta_record, total_gwh
+from analisis import resumen, planta_record
 from graficos import graficar_por_anio
 
 def pedir_anio(minimo, maximo):
@@ -92,3 +92,40 @@ def main():
             print("Plantas distintas:", datos_resumen["plantas"])
             print("Total GWh:", datos_resumen["total_gwh"])
             print("Porcentaje hídrica:", datos_resumen["porcentaje_hidrica"], "%")
+        elif opcion == "2":
+            # Pedimos un año válido dentro de los límites de la tabla
+            anio = pedir_anio(anio_minimo, anio_maximo)
+            resultado_record = planta_record(tabla, anio)
+            if resultado_record is not None:
+                nombre_planta, energia_kwh = resultado_record
+                energia_gwh = round(energia_kwh / 1000000, 1)
+                print(f"Planta récord en {anio}: {nombre_planta} ({energia_gwh} GWh)")
+            else:
+                print(f"No hay datos registrados para el año {anio}.")
+        elif opcion == "3":
+            # Pedimos una fuente opcional; si queda vacía, usamos None (todas)
+            fuente_texto = input("Ingrese la fuente (deje vacío para todas): ").strip()
+            fuente_elegida = fuente_texto if fuente_texto != "" else None
+            ruta_grafico = Path(__file__).parent / "grafico_anios.png"
+            graficar_por_anio(tabla, ruta_grafico, fuente=fuente_elegida)
+            print("Gráfico guardado correctamente en:", ruta_grafico)
+        else:
+            # Captura letras, texto vacío o cualquier número distinto de 0, 1, 2 o 3
+            print("Error: opción no válida. Intente nuevamente.")
+
+if __name__ == "__main__":
+    main()
+
+from datos import preparar_datos
+
+tabla = preparar_datos()
+datos_2021 = tabla[tabla["Año"] == 2021]
+
+# Agrupamos por planta, sumamos la energía y ordenamos de mayor a menor
+suma_plantas = datos_2021.groupby("Planta")["Energia_Total"].sum().sort_values(ascending=False)
+
+# Buscamos la posición (sumando 1 porque Python empieza a contar desde 0)
+puesto_tejona = list(suma_plantas.index).index("Tejona") + 1
+total_plantas = len(suma_plantas)
+
+print(f"Puesto {puesto_tejona} de {total_plantas}")
