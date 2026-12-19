@@ -40,36 +40,36 @@ Revisamos:  python comprobar.py
 """
 
 # Escribimos TODO nuestro código debajo de esta línea
-
 from datos import preparar_datos
 
+def resumen(datos):
+    # Si la tabla no tiene filas, devolvemos todos los valores en cero
+    if len(datos) == 0:
+        return {
+            "registros": 0,
+            "plantas": 0,
+            "total_gwh": 0.0,
+            "porcentaje_hidrica": 0.0
+        }
 
-def analizar_planta_anio(datos, planta, anio):
-     filtro = datos[(datos["Planta"] ==planta)&(datos["Año"]==anio)]
-     
-     meses = len(filtro)
-     total_kwh = filtro["Energia_Total"].sum()
-     total_gwh = round(total_kwh / 1000000, 1)
-    
-     return meses, total_kwh, total_gwh
+    # Contamos total de filas y plantas únicas
+    registros = int(len(datos))
+    plantas = int(datos["Planta"].nunique())
 
-def total_gwh(kwh):
-    # Convierte kWh a GWh con un decimal
-    return round(kwh / 1000000, 1)
-def analizar_fuente_anio(datos,fuente,anio):
-     filtro = datos[(datos["Fuente"] ==fuente)&(datos["Año"]==anio)]
-     
-     total_kwh = filtro["Energia_total"]
-     return total_gwh(total_kwh)
+    # Sumamos la energía total y la pasamos a GWh con un decimal
+    energia_total = datos["Energia_Total"].sum()
+    total_gwh = round(energia_total / 1000000, 1)
 
-if __name__ == "__main__":
-     tabla = preparar_datos()
-     
-     if tabla is not None:
-          meses, kwh, gwh = analizar_planta_anio(tabla, "Tejona", 2021)
-          print("Meses registrados de tejona año 2021:", meses)
-          print("Energia total de tejona en 2021(Gwh):", gwh)
-          
-gwh_eolica = analizar_fuente_anio(tabla, "Eólica", 2021)
-print ("Energia total eolica en 2021(Gwh):", gwh_eolica)
-     
+    # Calculamos el porcentaje que corresponde a fuente Hídrica
+    energia_hidrica = datos[datos["Fuente"] == "Hídrica"]["Energia_Total"].sum()
+    if energia_total > 0:
+        porcentaje_hidrica = round((energia_hidrica / energia_total) * 100, 1)
+    else:
+        porcentaje_hidrica = 0.0
+
+    return {
+        "registros": registros,
+        "plantas": plantas,
+        "total_gwh": total_gwh,
+        "porcentaje_hidrica": porcentaje_hidrica
+    }
