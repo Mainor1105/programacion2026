@@ -36,7 +36,9 @@ Revisamos:  python comprobar.py
 """
 
 # Escribimos TODO nuestro código debajo de esta línea
+
 import csv
+from pathlib import Path
 
 def a_gwh(kwh):
      gwh = kwh / 1000000
@@ -60,7 +62,7 @@ def pedir_anio(minimo, maximo):
 if __name__ == "__main__":
      anio_elegido = pedir_anio(2019, 2026)
      total_kwh = 0.0
-     ruta_csv = "generacion_electrica_cr.csv"
+     ruta_csv = Path(__file__).parent / "generacion_electrica_cr.csv"
      
 #filtrar 2021 eolica tejona
      with open(ruta_csv, mode="r", encoding="utf-8") as archivo:

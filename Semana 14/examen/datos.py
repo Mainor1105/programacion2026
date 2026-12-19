@@ -37,3 +37,40 @@ Revisamos:  python comprobar.py
 """
 
 # Escribimos TODO nuestro código debajo de esta línea
+
+import pandas as pd
+from pathlib import Path
+
+RUTA = Path(__file__).parent / "generacion_electrica_cr.csv"
+
+def cargar_datos(ruta):
+   try:
+      tabla = pd.read_csv(ruta)
+      return tabla
+   except FileNotFoundError:
+      print("Error: no se encontro el archivo en la ruta indicada")
+      return None
+   
+def agregar_total(datos):
+   copia = datos.copy()
+   copia["Energia_Total"] = copia["Energia_Punta"] + copia["Energia_Valle"] + copia["Energia_Noche"]
+   return copia
+ 
+def preparar_datos():
+   tabla = cargar_datos(RUTA)
+   
+   #si el archivo no existe devolver none
+   if tabla is None:
+      return None
+   return agregar_total(tabla)
+
+if __name__ =="__main__":
+   resultado = preparar_datos()
+   if resultado is not None:
+      print(resultado.head)
+      filtro = resultado[(resultado["Año"] == 2021) & (resultado["Planta"] == "Tejona")]
+               
+               # Contamos cuántas filas (meses) tiene exactamente
+cantidad_filas = len(filtro)
+print("Cantidad de filas (meses) de Tejona en 2021:", cantidad_filas)
+print(filtro)
